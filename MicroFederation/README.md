@@ -96,3 +96,27 @@ Run `node --test .\test-capability-store.cjs` to verify restart persistence, rev
 3. Add independent model/tool adapters per sandbox and isolate their resource budgets.
 4. Resolve the current `/ask` concurrent 502 behavior and measure safe parallel inference capacity.
 5. Add live provider smoke tests only after authorized credentials are configured.
+
+## Pixel Mesh and nonlinear workflow engine (v0.1)
+
+The additive `pixel-mesh.cjs` module provides a bounded in-process peer registry, heartbeat freshness, capability-aware worker selection, and weighted shortest-path routing across explicit peer links. It does not open sockets, discover arbitrary devices, or claim a distributed transport; adapters must supply authenticated peer registration and messaging.
+
+The `nonlinear-workflow.cjs` module executes dependency graphs with parallel fan-out, join nodes, caller-defined branch predicates, cycle detection, bounded concurrency, and an auditable event trace. It is a workflow executor, not a probability-control mechanism: candidate scoring and branch selection must be grounded in measured outcomes and caller-provided policies.
+
+Run the focused tests:
+
+```powershell
+node --test .\test-pixel-mesh.cjs .\test-nonlinear-workflow.cjs
+```
+
+Both modules are additive and opt-in. They do not replace the durable task ledger, approval adapter, or live model runtime. Production multi-device operation still requires authenticated transport, cross-process leases, durable peer identity, and externalized audit anchoring.
+
+## Unified Field composition layer
+
+`unified-field-fabric.cjs` composes the durable `TaskLedger`, `PixelMesh` peer registry, nonlinear DAG executor, and caller-supplied worker adapters. `submit()` persists a workflow as a ledger task; `runOne()` claims it under a coordinator identity, dispatches each DAG node only to a live peer advertising the required capability, enforces each peer's declared local concurrency capacity, and persists the complete workflow result plus an evidence reference. Worker adapters are injected explicitly; no remote transport or model credential is fabricated.
+
+Run all new integration tests:
+
+```powershell
+node --test .\test-pixel-mesh.cjs .\test-nonlinear-workflow.cjs .\test-unified-field-fabric.cjs
+```
