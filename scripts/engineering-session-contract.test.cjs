@@ -431,3 +431,21 @@ test('CLI reads a private JSONL path and emits aggregate-only output', t => {
   assert.equal(run.stdout.includes(record.session_id), false);
   assert.equal(run.stdout.includes('contributor_ref'), false);
 });
+
+
+test('declining human-time measurement does not suppress separately recorded AI/tool elapsed time', () => {
+  const record = baseRecord({
+    human_time_consent: 'not_granted',
+    human_active_minutes: null,
+    rework_minutes: null,
+    ai_tool_elapsed_minutes: 17
+  });
+  assert.equal(validateEngineeringSession(record).valid, true);
+
+  const summary = summarizeEngineeringSessions([record]);
+  assert.equal(summary.humanTimeConsent.notGrantedSessions, 1);
+  assert.equal(summary.humanActiveMinutes.recordedTotal, 0);
+  assert.equal(summary.humanActiveMinutes.knownSessions, 0);
+  assert.equal(summary.aiToolElapsedMinutes.recordedTotal, 17);
+  assert.equal(summary.aiToolElapsedMinutes.knownSessions, 1);
+});
