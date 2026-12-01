@@ -6,8 +6,9 @@ const TOP_LEVEL_KEYS = [
   'schema_version','session_id','task_ref','change_ref','workstream','recorded_at_utc',
   'started_at_utc','ended_at_utc','outcome','result_kind','risk_class',
   'human_active_minutes','ai_tool_elapsed_minutes','rework_minutes',
-  'first_pass_gate_pass','contributor_ref','commit_sha','acceptance'
+  'first_pass_gate_pass','contributor_ref','commit_sha','acceptance','human_time_consent'
 ];
+const REQUIRED_TOP_LEVEL_KEYS = TOP_LEVEL_KEYS.filter(key => key !== 'human_time_consent');
 const ACCEPTANCE_KEYS = [
   'ci_run_url','ci_head_sha','ci_conclusion','review_url',
   'reviewed_sha','review_state','reviewer_ref'
@@ -15,6 +16,7 @@ const ACCEPTANCE_KEYS = [
 const OUTCOMES = new Set(['accepted','revised','blocked','abandoned']);
 const RESULT_KINDS = new Set(['capability','documentation','test','research','blocker']);
 const RISK_CLASSES = new Set(['routine','privacy_sensitive','security_sensitive','production_facing','research_only']);
+const HUMAN_TIME_CONSENT = new Set(['granted','not_granted']);
 const SHA_PATTERN = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const PROJECT_SCOPE_PATTERN_SOURCE = '[a-f0-9]{32}';
 const RANDOM_TOKEN_PATTERN_SOURCE = '[a-f0-9]{32}';
@@ -153,11 +155,22 @@ function validateEngineeringSession(record) {
   for (const key of Object.keys(record)) {
     if (!TOP_LEVEL_KEYS.includes(key)) errors.push('unknown_property');
   }
-  for (const key of TOP_LEVEL_KEYS) {
+  for (const key of REQUIRED_TOP_LEVEL_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(record, key)) errors.push('missing_' + key);
   }
 
-  if (record.schema_version !== '1.0') errors.push('unsupported_schema_version');
+  if (!['1.0','1.1'].includes(record.schema_version)) errors.push('unsupported_schema_version');
+  if (record.schema_version === '1.1') {
+    if (!Object.prototype.hasOwnProperty.call(record, 'human_time_consent')) errors.push('missing_human_time_consent');
+    else if (!HUMAN_TIME_CONSENT.has(record.human_time_consent)) errors.push('invalid_human_time_consent');
+  } else if (record.schema_version === '1.0' && Object.prototype.hasOwnProperty.call(record, 'human_time_consent')) {
+    errors.push('human_time_consent_requires_schema_1_1');
+  }
+  const humanTimeConsentGranted = record.schema_version === '1.1' && record.human_time_consent === 'granted';
+  if (!humanTimeConsentGranted) {
+    if (record.human_active_minutes !== null) errors.push('human_time_requires_consent');
+    if (record.rework_minutes !== null) errors.push('rework_requires_consent');
+  }
   if (typeof record.session_id !== 'string' || !SESSION_PATTERN.test(record.session_id)) errors.push('invalid_session_id');
   if (typeof record.task_ref !== 'string' || !TASK_PATTERN.test(record.task_ref)) errors.push('invalid_task_ref');
   if (typeof record.change_ref !== 'string' || !CHANGE_PATTERN.test(record.change_ref)) errors.push('invalid_change_ref');
@@ -268,9 +281,12 @@ function summarizeEngineeringSessions(records) {
     }
   }
 
-  const humanKnown = records.filter(record => typeof record.human_active_minutes === 'number');
+  const consentGrantedSessions = records.filter(record => record.schema_version === '1.1' && record.human_time_consent === 'granted').length;
+  const consentNotGrantedSessions = records.filter(record => record.schema_version === '1.1' && record.human_time_consent === 'not_granted').length;
+  const consentLegacyOrUnknownSessions = count - consentGrantedSessions - consentNotGrantedSessions;
+  const humanKnown = records.filter(record => record.schema_version === '1.1' && record.human_time_consent === 'granted' && typeof record.human_active_minutes === 'number');
   const toolKnown = records.filter(record => typeof record.ai_tool_elapsed_minutes === 'number');
-  const reworkKnown = records.filter(record => typeof record.rework_minutes === 'number');
+  const reworkKnown = records.filter(record => record.schema_version === '1.1' && record.human_time_consent === 'granted' && typeof record.rework_minutes === 'number');
   const humanTotal = humanKnown.reduce((sum, record) => sum + record.human_active_minutes, 0);
   const toolTotal = toolKnown.reduce((sum, record) => sum + record.ai_tool_elapsed_minutes, 0);
   const reworkTotal = reworkKnown.reduce((sum, record) => sum + record.rework_minutes, 0);
@@ -287,6 +303,11 @@ function summarizeEngineeringSessions(records) {
     changeCount,
     outcomeCounts,
     resultKindCounts,
+    humanTimeConsent: {
+      grantedSessions: consentGrantedSessions,
+      notGrantedSessions: consentNotGrantedSessions,
+      legacyOrUnknownSessions: consentLegacyOrUnknownSessions
+    },
     humanActiveMinutes: {
       recordedTotal: humanTotal,
       knownSessions: humanKnown.length,

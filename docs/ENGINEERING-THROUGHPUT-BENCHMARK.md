@@ -6,17 +6,21 @@
 ## Measurement rules
 
 - Human active minutes are an explicit contributor-entered value or null. Never infer them from timestamps, commits, PR activity, model latency, token counts, or workflow duration.
+- Schema 1.1 requires `human_time_consent: "granted"` before `human_active_minutes` or `rework_minutes` may be non-null. Missing or `not_granted` consent requires both values to remain null. Schema 1.0 is legacy and remains valid only with null human-time/rework values; no consent is inferred.
 - AI/tool elapsed minutes are separate and explicit or null. Do not treat tool time as human labor.
 - Start/end timestamps are optional context only. They are not used to calculate human active time or lead time.
 - Rework minutes are a subset of explicit human active minutes. If human time is unknown, rework time must also be null.
 - First-pass status is a change-level observation repeated consistently across every session with the same change_ref. The summary counts each change once, not each session.
 - First-pass yield is reported only when every distinct change has a known first-pass value.
-- Rework ratio is reported only when every session has explicit human and rework minutes. Partial datasets do not produce a ratio.
+- Rework ratio is reported only when every session has explicit human and rework minutes from consented schema 1.1 records. Partial datasets do not produce a ratio.
+- Human-time and rework aggregates include only schema 1.1 sessions with `human_time_consent: "granted"`. Declined, missing, and legacy sessions count as missing, never zero.
 - Preserve blocked, revised, abandoned, and failed work. Do not backfill historical hours or omit unsuccessful sessions.
 
 ## Privacy and non-extractive use
 
 - Do not commit session JSONL files, individual records, prompts, personal notes, raw logs, screenshots, provider payloads, credentials, local paths, or case data.
+- The consent field is a self-attested declaration, not authenticated proof of identity or informed consent. Do not coerce, condition access, compensation, or participation on opting in; an attributable consent interaction is still required before real records are collected.
+- This opt-in governs human-time and rework values only. It does not authorize collection of `contributor_ref` or `reviewer_ref`; actor references remain pseudonymous but potentially linkable and require a separate consent/provenance control.
 - Keep any private session log outside the repository and apply local access controls, encryption, and a user-defined retention period.
 - Use opaque, project-scoped references in the forms `session_p<scope>_<token>`, `task_p<scope>_<token>`, `change_p<scope>_<token>`, `workstream_p<scope>_<token>`, and `actor_p<scope>_<token>`. The scope and each token are exactly 32 lowercase hexadecimal characters (128 bits each). Generate one scope per project and generate each token independently with a cryptographically secure random number generator, for example Node's `crypto.randomBytes(16).toString('hex')`. Never derive identifiers from names, case IDs, account IDs, repository names, or hashes of personal data. The runtime validator requires all references in one record to share the same project scope.
 - The validator checks identifier format and scope consistency; it cannot prove entropy, uniqueness, or that callers actually used a CSPRNG. Keep any mapping outside the repository and do not store names, email addresses, phone numbers, or stable public profile URLs.

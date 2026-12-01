@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/HeavenzFire/UnifiedCodebase/blob/main/schemas/engineering-session.schema.json",
   "title": "HeavenzFire Engineering Session Record",
-  "description": "A privacy-minimized measurement record. Human time is explicit or null; timestamps are context and never proxies for labor. Runtime validation also requires all project-scoped references in a record to share one project scope.",
+  "description": "A privacy-minimized measurement record. Human time is explicit or null; timestamps are context and never proxies for labor. Schema 1.1 requires explicit consent for human-time and rework values; legacy schema 1.0 cannot contain those values. Runtime validation also requires all project-scoped references in a record to share one project scope.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version","session_id","task_ref","change_ref","workstream","recorded_at_utc","started_at_utc","ended_at_utc","outcome","result_kind","risk_class","human_active_minutes","ai_tool_elapsed_minutes","rework_minutes","first_pass_gate_pass","contributor_ref","commit_sha","acceptance"],
   "properties": {
-    "schema_version": {"const":"1.0"},
+    "schema_version": {"enum":["1.0","1.1"]},
     "session_id": {"type":"string","pattern":"^session_p([a-f0-9]{32})_([a-f0-9]{32})$","description":"Opaque project-scoped reference; scope and token are independently generated 128-bit values."},
     "task_ref": {"type":"string","pattern":"^task_p([a-f0-9]{32})_([a-f0-9]{32})$","description":"Opaque project-scoped reference; scope and token are independently generated 128-bit values."},
     "change_ref": {"type":"string","pattern":"^change_p([a-f0-9]{32})_([a-f0-9]{32})$","description":"Opaque project-scoped identifier grouping sessions for one change; first-pass status is consistent within this group."},
@@ -18,6 +18,7 @@
     "outcome": {"enum":["accepted","revised","blocked","abandoned"]},
     "result_kind": {"enum":["capability","documentation","test","research","blocker"]},
     "risk_class": {"enum":["routine","privacy_sensitive","security_sensitive","production_facing","research_only"]},
+    "human_time_consent": {"enum":["granted","not_granted"],"description":"Schema 1.1 contributor declaration for human-time and rework measurement. This is self-attested, not authenticated proof of identity or informed consent."},
     "human_active_minutes": {"type":["number","null"],"minimum":0,"maximum":1440},
     "ai_tool_elapsed_minutes": {"type":["number","null"],"minimum":0,"maximum":10080},
     "rework_minutes": {"type":["number","null"],"minimum":0,"maximum":1440},
@@ -42,6 +43,18 @@
   "allOf":[
     {"if":{"properties":{"result_kind":{"const":"capability"},"outcome":{"const":"accepted"}},"required":["result_kind","outcome"]},"then":{"properties":{"acceptance":{"type":"object"}}}},
     {"if":{"properties":{"rework_minutes":{"type":"number"}},"required":["rework_minutes"]},"then":{"properties":{"human_active_minutes":{"type":"number"}}}},
-    {"if":{"properties":{"acceptance":{"type":"object"}},"required":["acceptance"]},"then":{"properties":{"contributor_ref":{"type":"string"},"commit_sha":{"type":"string"}}}}
+    {"if":{"properties":{"acceptance":{"type":"object"}},"required":["acceptance"]},"then":{"properties":{"contributor_ref":{"type":"string"},"commit_sha":{"type":"string"}}}},
+    {
+      "if":{"properties":{"schema_version":{"const":"1.1"}},"required":["schema_version"]},
+      "then":{
+        "required":["human_time_consent"],
+        "if":{"properties":{"human_time_consent":{"const":"granted"}},"required":["human_time_consent"]},
+        "else":{"properties":{"human_active_minutes":{"type":"null"},"rework_minutes":{"type":"null"}}}
+      },
+      "else":{
+        "not":{"required":["human_time_consent"]},
+        "properties":{"human_active_minutes":{"type":"null"},"rework_minutes":{"type":"null"}}
+      }
+    }
   ]
 }

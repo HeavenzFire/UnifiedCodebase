@@ -23,7 +23,8 @@ function scopedRef(kind, token, scope = PROJECT_SCOPE) {
 
 function baseRecord(overrides = {}) {
   return {
-    schema_version: '1.0',
+    schema_version: '1.1',
+    human_time_consent: 'not_granted',
     session_id: scopedRef('session', 'b'),
     task_ref: scopedRef('task', 'c'),
     change_ref: scopedRef('change', 'd'),
@@ -49,6 +50,7 @@ function acceptedCapability(overrides = {}) {
   const record = baseRecord({
     outcome: 'accepted',
     result_kind: 'capability',
+    human_time_consent: 'granted',
     human_active_minutes: 45,
     ai_tool_elapsed_minutes: 12,
     rework_minutes: 5,
@@ -74,6 +76,33 @@ test('accepts a blocked session with unknown time values explicitly null', () =>
   assert.deepEqual(result.errors, []);
 });
 
+
+test('human-time and rework values require explicit schema 1.1 consent', () => {
+  const missing = baseRecord();
+  delete missing.human_time_consent;
+  assert.ok(validateEngineeringSession(missing).errors.includes('missing_human_time_consent'));
+
+  const declined = baseRecord({ human_active_minutes: 20, rework_minutes: 5 });
+  const declinedErrors = validateEngineeringSession(declined).errors;
+  assert.ok(declinedErrors.includes('human_time_requires_consent'));
+  assert.ok(declinedErrors.includes('rework_requires_consent'));
+
+  const granted = baseRecord({ human_time_consent: 'granted', human_active_minutes: 20, rework_minutes: 5 });
+  assert.equal(validateEngineeringSession(granted).valid, true);
+
+  const invalid = baseRecord({ human_time_consent: 'yes' });
+  assert.ok(validateEngineeringSession(invalid).errors.includes('invalid_human_time_consent'));
+});
+
+test('legacy schema 1.0 records remain valid only when human-time fields are null', () => {
+  const legacy = baseRecord({ schema_version: '1.0' });
+  delete legacy.human_time_consent;
+  assert.equal(validateEngineeringSession(legacy).valid, true);
+
+  const legacyWithTime = baseRecord({ schema_version: '1.0', human_active_minutes: 15 });
+  delete legacyWithTime.human_time_consent;
+  assert.ok(validateEngineeringSession(legacyWithTime).errors.includes('human_time_requires_consent'));
+});
 test('timestamps do not infer human or tool time', () => {
   const record = baseRecord({
     started_at_utc: '2026-11-27T02:00:00Z',
@@ -205,21 +234,21 @@ test('rejects an end timestamp earlier than the start timestamp', () => {
 });
 
 test('bounds human time, tool time, and rework time', () => {
-  const negative = baseRecord({ human_active_minutes: -1 });
+  const negative = baseRecord({ human_time_consent: 'granted', human_active_minutes: -1 });
   assert.ok(validateEngineeringSession(negative).errors.includes('invalid_human_active_minutes'));
 
   const tooLarge = baseRecord({ ai_tool_elapsed_minutes: 10081 });
   assert.ok(validateEngineeringSession(tooLarge).errors.includes('invalid_ai_tool_elapsed_minutes'));
 
-  const infinite = baseRecord({ rework_minutes: Infinity, human_active_minutes: 10 });
+  const infinite = baseRecord({ human_time_consent: 'granted', rework_minutes: Infinity, human_active_minutes: 10 });
   assert.ok(validateEngineeringSession(infinite).errors.includes('invalid_rework_minutes'));
 });
 
 test('rework must be an explicit subset of recorded human active time', () => {
-  const noHumanTime = baseRecord({ rework_minutes: 1 });
+  const noHumanTime = baseRecord({ human_time_consent: 'granted', rework_minutes: 1 });
   assert.ok(validateEngineeringSession(noHumanTime).errors.includes('rework_requires_human_time'));
 
-  const exceeds = baseRecord({ human_active_minutes: 10, rework_minutes: 11 });
+  const exceeds = baseRecord({ human_time_consent: 'granted', human_active_minutes: 10, rework_minutes: 11 });
   assert.ok(validateEngineeringSession(exceeds).errors.includes('rework_exceeds_human_time'));
 });
 
@@ -257,7 +286,7 @@ test('reports malformed JSONL without echoing the source line or returning raw r
 });
 
 test('valid JSONL parsing returns aggregate summary without exposing session records', () => {
-  const record = baseRecord({ human_active_minutes: 25, ai_tool_elapsed_minutes: 5 });
+  const record = baseRecord({ human_time_consent: 'granted', human_active_minutes: 25, ai_tool_elapsed_minutes: 5 });
   const result = parseEngineeringSessionJsonl(JSON.stringify(record) + '\n');
   assert.equal(result.valid, true);
   assert.equal(result.summary.sessionCount, 1);
@@ -272,6 +301,7 @@ test('aggregates only explicit times and withholds incomplete ratios', () => {
       session_id: scopedRef('session', 'f'),
       outcome: 'revised',
       result_kind: 'test',
+      human_time_consent: 'granted',
       human_active_minutes: 60,
       ai_tool_elapsed_minutes: 20,
       rework_minutes: 15,
@@ -286,6 +316,7 @@ test('aggregates only explicit times and withholds incomplete ratios', () => {
     })
   ];
   const summary = summarizeEngineeringSessions(records);
+  assert.deepEqual(summary.humanTimeConsent, { grantedSessions: 1, notGrantedSessions: 1, legacyOrUnknownSessions: 0 });
   assert.equal(summary.humanActiveMinutes.recordedTotal, 60);
   assert.equal(summary.humanActiveMinutes.missingSessions, 1);
   assert.equal(summary.aiToolElapsedMinutes.recordedTotal, 30);
@@ -296,12 +327,24 @@ test('aggregates only explicit times and withholds incomplete ratios', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(summary, 'contributor_ref'), false);
 });
 
+
+test('aggregate never counts human time from declined or legacy sessions', () => {
+  const declined = baseRecord({ human_active_minutes: 30, rework_minutes: 10 });
+  const legacy = baseRecord({ schema_version: '1.0', human_active_minutes: 20, rework_minutes: 5 });
+  delete legacy.human_time_consent;
+  const summary = summarizeEngineeringSessions([declined, legacy]);
+  assert.equal(summary.humanActiveMinutes.recordedTotal, 0);
+  assert.equal(summary.humanActiveMinutes.knownSessions, 0);
+  assert.equal(summary.rework.recordedTotalMinutes, 0);
+  assert.deepEqual(summary.humanTimeConsent, { grantedSessions: 0, notGrantedSessions: 1, legacyOrUnknownSessions: 1 });
+});
 test('computes first-pass yield per change, not per session', () => {
   const first = baseRecord({
     session_id: scopedRef('session', '1'),
     change_ref: scopedRef('change', '6'),
     outcome: 'accepted',
     result_kind: 'documentation',
+    human_time_consent: 'granted',
     human_active_minutes: 40,
     ai_tool_elapsed_minutes: 8,
     rework_minutes: 0,
@@ -312,6 +355,7 @@ test('computes first-pass yield per change, not per session', () => {
     change_ref: scopedRef('change', '6'),
     outcome: 'revised',
     result_kind: 'test',
+    human_time_consent: 'granted',
     human_active_minutes: 20,
     ai_tool_elapsed_minutes: 10,
     rework_minutes: 5,
@@ -322,6 +366,7 @@ test('computes first-pass yield per change, not per session', () => {
     change_ref: scopedRef('change', '7'),
     outcome: 'revised',
     result_kind: 'test',
+    human_time_consent: 'granted',
     human_active_minutes: 60,
     ai_tool_elapsed_minutes: 10,
     rework_minutes: 20,
@@ -350,6 +395,9 @@ test('JSON Schema is strict and requires explicit nullable time fields', () => {
   const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
   assert.equal(schema.additionalProperties, false);
   assert.ok(schema.required.includes('human_active_minutes'));
+  assert.deepEqual(schema.properties.schema_version.enum, ['1.0','1.1']);
+  assert.deepEqual(schema.properties.human_time_consent.enum, ['granted','not_granted']);
+  assert.ok(schema.allOf.some(rule => rule.if && rule.if.properties && rule.if.properties.schema_version && rule.if.properties.schema_version.const === '1.1' && rule.then && rule.then.required.includes('human_time_consent')));
   assert.ok(schema.required.includes('ai_tool_elapsed_minutes'));
   assert.ok(schema.required.includes('started_at_utc'));
   assert.ok(schema.required.includes('ended_at_utc'));
@@ -374,7 +422,7 @@ test('CLI reads a private JSONL path and emits aggregate-only output', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-session-contract-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'private-session-log.jsonl');
-  const record = baseRecord({ human_active_minutes: 25, ai_tool_elapsed_minutes: 5 });
+  const record = baseRecord({ human_time_consent: 'granted', human_active_minutes: 25, ai_tool_elapsed_minutes: 5 });
   fs.writeFileSync(file, JSON.stringify(record) + '\n', { mode: 0o600 });
   const script = path.join(__dirname, 'engineering-session-contract.cjs');
   const run = spawnSync(process.execPath, [script, file], { encoding: 'utf8' });
