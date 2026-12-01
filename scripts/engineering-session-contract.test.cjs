@@ -329,8 +329,8 @@ test('aggregates only explicit times and withholds incomplete ratios', () => {
 
 
 test('aggregate never counts human time from declined or legacy sessions', () => {
-  const declined = baseRecord({ human_active_minutes: 30, rework_minutes: 10 });
-  const legacy = baseRecord({ schema_version: '1.0', human_active_minutes: 20, rework_minutes: 5 });
+  const declined = baseRecord({ session_id: scopedRef('session', 'f') });
+  const legacy = baseRecord({ schema_version: '1.0', session_id: scopedRef('session', '0') });
   delete legacy.human_time_consent;
   const summary = summarizeEngineeringSessions([declined, legacy]);
   assert.equal(summary.humanActiveMinutes.recordedTotal, 0);
