@@ -42,6 +42,9 @@ function packIndices(indices) {
     throw new TypeError('indices must be an array');
   }
   const bitLength = indices.length * BITS_PER_STATE;
+  if (!Number.isSafeInteger(bitLength)) {
+    throw new RangeError('state stream is too large to frame safely');
+  }
   const output = Buffer.alloc(Math.ceil(bitLength / 8));
   for (let i = 0; i < indices.length; i += 1) {
     const value = indices[i];
@@ -64,12 +67,15 @@ function unpackIndices(input, count) {
   if (!Number.isSafeInteger(count) || count < 0) {
     throw new RangeError('count must be a non-negative safe integer');
   }
-  const expectedBytes = Math.ceil((count * BITS_PER_STATE) / 8);
+  const bitLength = count * BITS_PER_STATE;
+  if (!Number.isSafeInteger(bitLength)) {
+    throw new RangeError('declared state count is too large to frame safely');
+  }
+  const expectedBytes = Math.ceil(bitLength / 8);
   if (input.byteLength !== expectedBytes) {
     throw new RangeError('packed byte length does not match declared state count');
   }
 
-  const bitLength = count * BITS_PER_STATE;
   const remainder = bitLength & 7;
   if (remainder !== 0 && input.length > 0) {
     const paddingMask = (0xff << remainder) & 0xff;
