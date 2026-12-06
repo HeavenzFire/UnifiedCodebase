@@ -45,6 +45,7 @@ test('rejects malformed trits and out-of-range state indices', () => {
 test('rejects invalid lengths, impossible symbols, and non-canonical padding', () => {
   assert.throws(() => field.unpackIndices(Buffer.alloc(1), 1), /byte length/);
   assert.throws(() => field.unpackIndices(Buffer.alloc(0), -1), /count/);
+  assert.throws(() => field.unpackIndices(Buffer.alloc(0), Number.MAX_SAFE_INTEGER), /too large/);
 
   // 1023 is representable in ten bits but is not in the 729-state alphabet.
   assert.throws(() => field.unpackIndices(Buffer.from([0xff, 0x03]), 1), /729-state alphabet/);
