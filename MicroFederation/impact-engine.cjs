@@ -12,7 +12,7 @@ const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
 function isRfc3339DateTime(value) {
   if (typeof value !== 'string') return false;
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?(Z|([+-])(\\d{2}):(\\d{2}))$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
   if (!match) return false;
   const [, year, month, day, hour, minute, second, zone, , offsetHour, offsetMinute] = match;
   const y = Number(year), m = Number(month), d = Number(day);
