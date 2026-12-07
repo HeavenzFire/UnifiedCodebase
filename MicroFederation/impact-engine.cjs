@@ -10,6 +10,21 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
+function isRfc3339DateTime(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?(Z|([+-])(\\d{2}):(\\d{2}))$/.exec(value);
+  if (!match) return false;
+  const [, year, month, day, hour, minute, second, zone, , offsetHour, offsetMinute] = match;
+  const y = Number(year), m = Number(month), d = Number(day);
+  const h = Number(hour), min = Number(minute), sec = Number(second);
+  const oh = offsetHour === undefined ? 0 : Number(offsetHour);
+  const om = offsetMinute === undefined ? 0 : Number(offsetMinute);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth &&
+    h <= 23 && min <= 59 && sec <= 59 && oh <= 23 && om <= 59 &&
+    Number.isFinite(Date.parse(value));
+}
+
 function assertOnlyKeys(value, allowed, label) {
   for (const key of Object.keys(value)) if (!allowed.has(key)) throw Error(label + ' contains unsupported field: ' + key);
 }
@@ -40,7 +55,7 @@ function validateOpportunity(input) {
     if (typeof item.ref !== 'string' || !item.ref.trim() || item.ref.length > 2048) throw Error('evidence ref is required');
     if (!EVIDENCE_LEVELS.has(item.level)) throw Error('evidence level is invalid');
     if (item.sha256 !== undefined && (typeof item.sha256 !== 'string' || !/^[a-fA-F0-9]{64}$/.test(item.sha256))) throw Error('evidence sha256 must be a 64-character hex digest');
-    if (item.retrievedAt !== undefined && (typeof item.retrievedAt !== 'string' || !Number.isFinite(Date.parse(item.retrievedAt)))) throw Error('evidence retrievedAt must be a date-time string');
+    if (item.retrievedAt !== undefined && !isRfc3339DateTime(item.retrievedAt)) throw Error('evidence retrievedAt must be an RFC 3339 date-time');
   }
   for (const key of ['estimatedCost', 'estimatedBenefit']) {
     const value = input[key];
