@@ -16,7 +16,7 @@ function isAbortSignal(signal){
   typeof signal.addEventListener==='function'&&typeof signal.removeEventListener==='function';
 }
 
-function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,retryDelayMs=1000,clock=()=>Date.now()}){
+function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,retryDelayMs=1000,maxExecutionMs=null,heartbeatIntervalMs=null,clock=()=>Date.now()}){
  if(!ledger||typeof ledger.claimNext!=='function'||typeof ledger.start!=='function'||
     typeof ledger.complete!=='function'||typeof ledger.fail!=='function'||
     typeof ledger.cancel!=='function'||typeof ledger.get!=='function')throw Error('a compatible cancellable task ledger is required');
@@ -25,6 +25,12 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
  if(typeof clock!=='function')throw Error('clock must be a function');
  if(!Number.isInteger(leaseMs)||leaseMs<1000||leaseMs>3600000)throw Error('leaseMs must be 1000..3600000');
  if(!Number.isInteger(retryDelayMs)||retryDelayMs<0||retryDelayMs>86400000)throw Error('retryDelayMs must be 0..86400000');
+ if(maxExecutionMs!==null&&(!Number.isInteger(maxExecutionMs)||maxExecutionMs<1||maxExecutionMs>86400000))throw Error('maxExecutionMs must be 1..86400000 when provided');
+ if(heartbeatIntervalMs!==null&&(!Number.isInteger(heartbeatIntervalMs)||heartbeatIntervalMs<250||heartbeatIntervalMs>1800000))throw Error('heartbeatIntervalMs must be 250..1800000 when provided');
+ if(maxExecutionMs!==null&&maxExecutionMs>leaseMs&&typeof ledger.renewLease!=='function')throw Error('ledger.renewLease is required when maxExecutionMs exceeds leaseMs');
+ const effectiveHeartbeatIntervalMs=heartbeatIntervalMs===null?Math.max(250,Math.floor(leaseMs/3)):heartbeatIntervalMs;
+ if(maxExecutionMs!==null&&maxExecutionMs>leaseMs&&effectiveHeartbeatIntervalMs>Math.floor(leaseMs/2))throw Error('heartbeatIntervalMs must be no more than half of leaseMs');
+ const effectiveMaxExecutionMs=maxExecutionMs===null?Math.max(1,leaseMs-5000):maxExecutionMs;
 
  async function currentTask(taskId){
   try{return await ledger.get(taskId)}catch{return null}
@@ -83,6 +89,9 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
   let timeoutFired=false;
   let timeoutId=null;
   let rejectAbort=null;
+  let heartbeatId=null;
+  let heartbeatInFlight=false;
+  let leaseLostError=null;
   const onCallerAbort=()=>{
    callerAborted=true;
    if(!controller.signal.aborted)controller.abort(signal.reason);
@@ -96,12 +105,24 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
    if(controller.signal.aborted)rejectAbort();
    else controller.signal.addEventListener('abort',rejectAbort,{once:true});
   });
+  if(maxExecutionMs!==null&&maxExecutionMs>leaseMs){
+   heartbeatId=setInterval(async()=>{
+    if(heartbeatInFlight||controller.signal.aborted)return;
+    heartbeatInFlight=true;
+    try{await ledger.renewLease(claimed.id,workerId,{now:clock(),leaseMs});}
+    catch(error){
+     leaseLostError=Error('task lease renewal failed: '+String(error&&error.message||error));
+     leaseLostError.code='HF_TASK_LEASE_LOST';
+     if(!controller.signal.aborted)controller.abort(leaseLostError);
+    }finally{heartbeatInFlight=false;}
+   },effectiveHeartbeatIntervalMs);
+  }
   timeoutId=setTimeout(()=>{
    timeoutFired=true;
-   const error=Error('orchestrator adapter timed out before task lease expiry');
+   const error=Error('orchestrator adapter exceeded maxExecutionMs');
    error.code='HF_ORCHESTRATOR_TIMEOUT';
    controller.abort(error);
-  },Math.max(1,leaseMs-5000));
+  },effectiveMaxExecutionMs);
 
   try{
    const payload=claimed.payload;
@@ -114,7 +135,8 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
    if(timeoutId!==null){clearTimeout(timeoutId);timeoutId=null;}
    if(callerAborted)return cancelTask(claimed.id,signal.reason);
    if(controller.signal.aborted){
-    if(timeoutFired)throw Error('orchestrator adapter timed out before task lease expiry');
+    if(leaseLostError)throw leaseLostError;
+    if(timeoutFired)throw Error('orchestrator adapter exceeded maxExecutionMs');
     throw abortError(controller.signal.reason);
    }
    const completed=await ledger.complete(claimed.id,workerId,result,{now:clock(),evidenceRef:'orchestrator:'+claimed.id});
@@ -123,12 +145,14 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
   }catch(error){
    if(timeoutId!==null){clearTimeout(timeoutId);timeoutId=null;}
    if(callerAborted)return cancelTask(claimed.id,signal.reason);
+   if(leaseLostError)return {status:'lease-lost',taskId:claimed.id,error:leaseLostError.message,executionMayContinue:true};
    if(timeoutFired){
     return recordFailure(claimed,error,{retryable:false,status:'timed-out',executionMayContinue:true});
    }
    return recordFailure(claimed,error,{retryable:true});
   }finally{
    if(timeoutId!==null)clearTimeout(timeoutId);
+   if(heartbeatId!==null)clearInterval(heartbeatId);
    if(signal)signal.removeEventListener('abort',onCallerAbort);
    if(rejectAbort)controller.signal.removeEventListener('abort',rejectAbort);
   }
