@@ -133,6 +133,19 @@ class TaskLedger{
    t.events.push({type:'task.succeeded',at:t.updatedAt,actor:workerId,attempt:t.attempts});return t;
   });
  }
+ async failClaim(taskId,workerId,error,{now=Date.now(),retryable=true,retryDelayMs=0}={}){
+  if(typeof error!=='string'||!error.trim()||error.length>2048)throw Error('error is invalid');
+  if(!Number.isFinite(now)||typeof retryable!=='boolean'||!Number.isInteger(retryDelayMs)||retryDelayMs<0||retryDelayMs>86400000)throw Error('retry policy is invalid');
+  return this._mutate(tasks=>{
+   const t=tasks.find(x=>x.id===taskId);if(!t)throw Error('unknown task: '+taskId);
+   if(!['claimed','running'].includes(t.status)||t.owner!==workerId)throw Error('task is not owned by this worker');
+   if(t.leaseUntil!==null&&t.leaseUntil<=now)throw Error('task lease has expired');
+   const retry=retryable&&t.attempts<t.maxAttempts;t.error=error;t.owner=null;t.leaseUntil=null;t.updatedAt=iso(now);
+   if(retry){t.status='queued';t.nextAttemptAt=now+retryDelayMs;t.events.push({type:'task.start_failed_retry_scheduled',at:t.updatedAt,actor:workerId,attempt:t.attempts,nextAttemptAt:t.nextAttemptAt,error})}
+   else{t.status='failed';t.completedAt=t.updatedAt;t.events.push({type:'task.start_failed',at:t.updatedAt,actor:workerId,attempt:t.attempts,error})}
+   return t;
+  });
+ }
  async fail(taskId,workerId,error,{now=Date.now(),retryable=true,retryDelayMs=0}={}){
   if(typeof error!=='string'||!error.trim()||error.length>2048)throw Error('error is invalid');
   if(typeof retryable!=='boolean'||!Number.isInteger(retryDelayMs)||retryDelayMs<0||retryDelayMs>86400000)throw Error('retry policy is invalid');

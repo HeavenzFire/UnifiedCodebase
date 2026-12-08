@@ -35,8 +35,29 @@ test('worker times out a hung adapter before lease expiry and records a retry',a
 });
 test('worker reports lease-lost when ledger rejects a late failure update',async t=>{
  let now=1001;
- const ledger={async claimNext(){return {id:'late-task',payload:{prompt:'expire'},owner:'worker',attempts:1}},async start(){return {status:'running'}},async complete(){throw Error('should not complete')},async fail(){throw Error('task lease has expired')}};
+ const ledger={async claimNext(){return {id:'late-task',payload:{prompt:'expire'},owner:'worker',attempts:1}},async start(){return {status:'running'}},async complete(){throw Error('should not complete')},async fail(){throw Error('task lease has expired')},async failClaim(){throw Error('task lease has expired')}};
  const adapter={async run(){now=3000;throw Error('adapter failed after lease')}};
  const worker=createOrchestratorTaskWorker({ledger,adapter,workerId:'worker',leaseMs:1000,clock:()=>now});
  const result=await worker.runOnce({now:1001});assert.equal(result.status,'lease-lost');assert.match(result.ledgerError,/lease has expired/);
+});
+
+test('worker releases a claimed task when ledger.start fails and schedules bounded retry',async t=>{
+ const ledger=await makeLedger(t);await ledger.create({id:'start-failure-1',payload:{prompt:'recover start'},maxAttempts:2},{now:1000});
+ const wrapped={claimNext:ledger.claimNext.bind(ledger),start:async()=>{throw Error('simulated start persistence failure')},complete:ledger.complete.bind(ledger),fail:ledger.fail.bind(ledger),failClaim:ledger.failClaim.bind(ledger)};
+ let now=1001;const worker=createOrchestratorTaskWorker({ledger:wrapped,adapter:{async run(){throw Error('adapter must not run')}},workerId:'worker-start',retryDelayMs:25,clock:()=>now});
+ const result=await worker.runOnce();const saved=await ledger.get('start-failure-1');
+ assert.equal(result.status,'start-retry-scheduled');assert.equal(saved.status,'queued');assert.equal(saved.owner,null);assert.equal(saved.leaseUntil,null);assert.equal(saved.attempts,1);assert.equal(saved.nextAttemptAt,1026);
+});
+test('worker marks task failed when startup failure exhausts its final attempt',async t=>{
+ const ledger=await makeLedger(t);await ledger.create({id:'start-failure-2',payload:{prompt:'fail closed'},maxAttempts:1},{now:1000});
+ const wrapped={claimNext:ledger.claimNext.bind(ledger),start:async()=>{throw Error('startup failed')},complete:ledger.complete.bind(ledger),fail:ledger.fail.bind(ledger),failClaim:ledger.failClaim.bind(ledger)};
+ const worker=createOrchestratorTaskWorker({ledger:wrapped,adapter:{async run(){throw Error('adapter must not run')}},workerId:'worker-start',clock:()=>1001});
+ const result=await worker.runOnce();const saved=await ledger.get('start-failure-2');
+ assert.equal(result.status,'failed');assert.equal(saved.status,'failed');assert.equal(saved.owner,null);assert.equal(saved.leaseUntil,null);assert.equal(saved.attempts,1);
+});
+test('ledger rejects another worker attempting to recover a claimed task',async t=>{
+ const ledger=await makeLedger(t);await ledger.create({id:'start-failure-3',payload:{prompt:'owner check'}},{now:1000});
+ await ledger.claimNext('owner-a',{now:1001,leaseMs:5000});
+ await assert.rejects(ledger.failClaim('start-failure-3','owner-b','wrong owner',{now:1002}),/not owned/);
+ const saved=await ledger.get('start-failure-3');assert.equal(saved.status,'claimed');assert.equal(saved.owner,'owner-a');
 });

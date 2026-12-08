@@ -1,7 +1,7 @@
 'use strict';
 const ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,retryDelayMs=1000,clock=()=>Date.now()}){
- if(!ledger||typeof ledger.claimNext!=='function'||typeof ledger.start!=='function'||typeof ledger.complete!=='function'||typeof ledger.fail!=='function')throw Error('a compatible task ledger is required');
+ if(!ledger||typeof ledger.claimNext!=='function'||typeof ledger.start!=='function'||typeof ledger.complete!=='function'||typeof ledger.fail!=='function'||typeof ledger.failClaim!=='function')throw Error('a compatible task ledger with failClaim() is required');
  if(!adapter||typeof adapter.run!=='function')throw Error('an orchestrator adapter with run() is required');
  if(typeof workerId!=='string'||!ID.test(workerId))throw Error('workerId is invalid');
  if(typeof clock!=='function')throw Error('clock must be a function');
@@ -9,7 +9,16 @@ function createOrchestratorTaskWorker({ledger,adapter,workerId,leaseMs=120000,re
  if(!Number.isInteger(retryDelayMs)||retryDelayMs<0||retryDelayMs>86400000)throw Error('retryDelayMs must be 0..86400000');
  async function runOnce({now=clock()}={}){
   const claimed=await ledger.claimNext(workerId,{now,leaseMs});if(!claimed)return {status:'idle'};
-  await ledger.start(claimed.id,workerId,{now});
+  try{await ledger.start(claimed.id,workerId,{now});}
+  catch(startError){
+   const message='worker could not start claimed task: '+String(startError&&startError.message||startError).slice(0,1900);
+   try{
+    const recovered=await ledger.failClaim(claimed.id,workerId,message,{retryable:true,retryDelayMs,now:clock()});
+    return {status:recovered.status==='queued'?'start-retry-scheduled':'failed',taskId:claimed.id,error:message,attempts:recovered.attempts,nextAttemptAt:recovered.nextAttemptAt||null};
+   }catch(recoveryError){
+    return {status:'start-recovery-failed',taskId:claimed.id,error:message,recoveryError:String(recoveryError&&recoveryError.message||recoveryError),leaseUntil:claimed.leaseUntil};
+   }
+  }
   try{
    const payload=claimed.payload;
    if(!payload||typeof payload.prompt!=='string'||!payload.prompt.trim())throw Error('task payload must contain a non-empty prompt');
