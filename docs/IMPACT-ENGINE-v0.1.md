@@ -22,6 +22,8 @@ Evidence quality, feasibility, and urgency are explicit human-supplied assessmen
 
 Every candidate requires at least one evidence reference. Evidence levels distinguish unverified, source-supported, and independently reproduced material. Optional SHA-256 digests bind a record to captured evidence; they do not prove that the source itself is truthful.
 
+Evidence `retrievedAt` values must use RFC 3339 date-time syntax with an explicit UTC marker or numeric offset, matching the JSON Schema `date-time` format. Calendar dates and clock values are validated as well as parseability, so permissive JavaScript date parsing cannot accept values the schema rejects.
+
 `compareOutcome()` compares baseline and observed measurements only when units match. It deliberately returns `verified: false`; an independent reviewer, measurement protocol, time window, and source evidence are still required before reporting verified impact. Estimates remain estimates and must not be presented as realized savings.
 
 ## Safety and governance

@@ -68,3 +68,26 @@ test('rejects incompatible measurement units and invalid direction', () => {
   assert.throws(() => compareOutcome({ baseline: { value: 1, unit: 'USD' }, observed: { value: 2, unit: 'kWh' } }), /units must match/);
   assert.throws(() => compareOutcome({ baseline: { value: 1, unit: 'x' }, observed: { value: 2, unit: 'x' }, direction: 'unknown' }), /direction/);
 });
+
+test('requires evidence timestamps to match the RFC 3339 date-time contract', () => {
+  const validUtc = opportunity('valid-utc');
+  validUtc.evidence[0].retrievedAt = '2026-12-07T11:30:00Z';
+  assert.doesNotThrow(() => evaluateOpportunity(validUtc));
+
+  const validOffset = opportunity('valid-offset');
+  validOffset.evidence[0].retrievedAt = '2026-12-07T11:30:00-06:00';
+  assert.doesNotThrow(() => evaluateOpportunity(validOffset));
+
+  for (const retrievedAt of [
+    '2026-12-07',
+    '2026-12-07 11:30:00Z',
+    '2026-02-30T11:30:00Z',
+    '2026-12-07T25:00:00Z',
+    '2026-12-07T11:30:00'
+  ]) {
+    const invalid = opportunity('invalid-time', {
+      evidence: [{ ref: 'https://example.org/evidence', level: 'source_supported', retrievedAt }]
+    });
+    assert.throws(() => evaluateOpportunity(invalid), /RFC 3339 date-time/);
+  }
+});
