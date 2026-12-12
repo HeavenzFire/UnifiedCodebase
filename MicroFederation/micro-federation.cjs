@@ -73,9 +73,15 @@ function createRootConductor({sandboxes,externalVerifier}){
   // Fan out to every sandbox concurrently; sort before reduction for replayable consensus.
   const ordered=sandboxes.slice().sort((a,b)=>a.id.localeCompare(b.id));
   const results=await Promise.all(ordered.map(s=>s.run(task)));
-  const builderHashes=results.map(r=>hash(r.outputs.builder && Object.prototype.hasOwnProperty.call(r.outputs.builder,'artifact') ? r.outputs.builder.artifact : r.outputs.builder));
-  const sameArtifact=builderHashes.every(h=>h===builderHashes[0]);
-  const checks=await Promise.all(results.map((result,i)=>externalVerifier({task,result,sourceSandboxId:ordered[i].id,peerResults:results.map((r,j)=>({sandboxId:ordered[j].id,builderHash:builderHashes[j],decision:r.decision.outcome}))})));
+  const builderOutputs=results.map(r=>r.outputs && r.outputs.builder);
+  const builderValid=builderOutputs.map(value=>value!==undefined&&value!==null&&!(typeof value==='object'&&Object.prototype.hasOwnProperty.call(value,'error')));
+  const builderHashes=builderOutputs.map((value,i)=>builderValid[i]?hash(value&&typeof value==='object'&&Object.prototype.hasOwnProperty.call(value,'artifact')?value.artifact:value):null);
+  const sameArtifact=builderValid.every(Boolean)&&builderHashes.every(h=>h===builderHashes[0]);
+  // Failed/missing builders are not artifacts. Do not hash identical error records
+  // as consensus and do not call an external verifier without builder evidence.
+  const checks=builderValid.every(Boolean)
+   ? await Promise.all(results.map((result,i)=>externalVerifier({task,result,sourceSandboxId:ordered[i].id,peerResults:results.map((r,j)=>({sandboxId:ordered[j].id,builderHash:builderHashes[j],decision:r.decision.outcome}))})))
+   : results.map((result,i)=>({ok:false,reason:'builder_artifact_missing_or_failed',sandboxId:ordered[i].id}));
   const allApproved=results.every(r=>r.decision.outcome==='approve');
   const allVerified=checks.every((v,i)=>v&&v.ok===true&&v.resultHash===builderHashes[i]);
   // Task-declared deterministic acceptance is enforced by the root, not delegated to model text.
@@ -93,8 +99,3 @@ function createRootConductor({sandboxes,externalVerifier}){
  }});
 }
 module.exports={ROLES,VOTE,canonical,hash,makeTask,signTaskEnvelope,createTaskEnvelopeVerifier,decide,createSandbox,createRootConductor};
-
-
-
-
-
