@@ -26,6 +26,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Syntax checks
         run: |
+          node --check MicroFederation/micro-federation.cjs
+          node --check MicroFederation/governed-runtime.cjs
           node --check MicroFederation/approval-gate.cjs
           node --check MicroFederation/approval-nonce-store.cjs
           node --check MicroFederation/task-ledger.cjs
@@ -35,4 +37,4 @@ jobs:
           node --check MicroFederation/shared-task-adapter.cjs
       - name: Run human-protection and regression tests
         run: |
-          node --test MicroFederation/test-pixel-mesh.cjs MicroFederation/test-nonlinear-workflow.cjs MicroFederation/test-unified-field-fabric.cjs MicroFederation/test-task-ledger.cjs MicroFederation/test-human-protection.cjs MicroFederation/test-approval-gate.cjs MicroFederation/test-shared-task-adapter-fabric-isolation.cjs MicroFederation/test-approval-nonce-store.cjs
+          node --test MicroFederation/test-pixel-mesh.cjs MicroFederation/test-nonlinear-workflow.cjs MicroFederation/test-unified-field-fabric.cjs MicroFederation/test-task-ledger.cjs MicroFederation/test-human-protection.cjs MicroFederation/test-approval-gate.cjs MicroFederation/test-shared-task-adapter-fabric-isolation.cjs MicroFederation/test-approval-nonce-store.cjs MicroFederation/test-builder-failure-consensus.cjs MicroFederation/test-governed-runtime.cjs
