@@ -106,7 +106,7 @@ test('supervisor starts one polling loop and stops cleanly', async t => {
 
 test('releases a claimed task immediately when ledger.start fails, then recovers it', async t => {
   const ledger = await makeLedger(t);
-  await ledger.create({ id: 'runtime-start-recovery', payload: { prompt: 'recover me' }, maxAttempts: 2 });
+  await ledger.create({ id: 'runtime-start-recovery', payload: { prompt: 'recover me' }, maxAttempts: 2 }, { now: 1000 });
   const start = ledger.start.bind(ledger);
   let rejectOnce = true;
   ledger.start = async (...args) => {

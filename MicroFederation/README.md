@@ -219,3 +219,20 @@ node --test .\\test-approval-gate.cjs .\\test-approval-nonce-store.cjs
 \`agent-command-center.cjs\` provides a loopback-only 16-role UI and persistent conversation journal. The same service exposes \`/api/registry\` read and metadata mutation routes, displays registry revision/counts, rejects known credential formats before message persistence, enforces a journal event bound, and validates Host/Origin headers. The live orchestrator adapter is restricted to HTTP loopback and supports bounded transient retries and cancellation.
 
 Operational boundaries: the conversation journal is single-process and hash-chained but not a signed external audit anchor; registry lock recovery is same-host only; the registry records metadata rather than proving node liveness; remote/multi-host execution requires a separate authenticated transport and shared lease service. Hosted model use is only through an operator-configured local gateway.
+
+## Governed hybrid local–online provider routing
+
+hybrid-provider-router.cjs composes the existing ProviderRegistry, CapabilityStore, and signed ApprovalGate rather than creating a parallel authorization system.
+
+- Local providers must be smoke-tested and use loopback endpoints. They work in local-only mode.
+- Online providers must be capability-tested, use HTTPS on the standard port, match an exact host allowlist, and send only explicitly allowlisted data classes.
+- Every online dispatch requires a scoped capability grant and a one-time signed human approval bound to task ID, provider node, action, and subject.
+- Capability grants are checked before approval nonces are consumed. The CapabilityStore decision is then persisted through its existing hash-chained event log.
+- The governed-runtime adapter reads provider policy from durable task metadata and fails closed if that policy is missing.
+- Audit events contain routing metadata only, never prompt contents or credential values. Provider adapters are injected; the router itself makes no network calls and has no automatic fallback.
+
+Data-class labels are caller declarations, not content inspection or redaction. This is a policy/orchestration boundary, not an OS firewall or sandbox. Use the lower-level provider adapters in the HeavenzFire InferenceFabric layer, enforce outbound traffic at the host firewall, and verify actual network activity before production. No online provider is configured or claimed live by this prototype.
+
+Run the tests:
+
+    node --test .\test-hybrid-provider-router.cjs

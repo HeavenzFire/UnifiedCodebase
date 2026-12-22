@@ -12,6 +12,8 @@ on:
       - "MicroFederation/test-ledger-orchestrator-worker.cjs"
       - "MicroFederation/capability-store.cjs"
       - "MicroFederation/test-capability-store.cjs"
+      - "MicroFederation/hybrid-provider-router.cjs"
+      - "MicroFederation/test-hybrid-provider-router.cjs"
       - ".github/workflows/provider-registry.yml"
   push:
     branches: ["main"]
@@ -25,6 +27,8 @@ on:
       - "MicroFederation/test-ledger-orchestrator-worker.cjs"
       - "MicroFederation/capability-store.cjs"
       - "MicroFederation/test-capability-store.cjs"
+      - "MicroFederation/hybrid-provider-router.cjs"
+      - "MicroFederation/test-hybrid-provider-router.cjs"
       - ".github/workflows/provider-registry.yml"
 
 permissions:
@@ -48,6 +52,7 @@ jobs:
           node --check MicroFederation/task-ledger.cjs
           node --check MicroFederation/ledger-orchestrator-worker.cjs
           node --check MicroFederation/capability-store.cjs
+          node --check MicroFederation/hybrid-provider-router.cjs
       - name: Run provider registry tests
         run: node --test MicroFederation/test-provider-registry.cjs
       - name: Run durable task ledger tests
@@ -56,3 +61,5 @@ jobs:
         run: node --test MicroFederation/test-ledger-orchestrator-worker.cjs
       - name: Run persistent capability store tests
         run: node --test MicroFederation/test-capability-store.cjs
+      - name: Run governed hybrid provider router tests
+        run: node --test MicroFederation/test-hybrid-provider-router.cjs
