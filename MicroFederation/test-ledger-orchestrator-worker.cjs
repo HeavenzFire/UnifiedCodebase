@@ -107,3 +107,25 @@ test('rejects a malformed cancellation signal before claiming work',async t=>{
  await assert.rejects(worker.runOnce({signal:{aborted:false}}),/AbortSignal/);
  assert.equal((await ledger.get('live-task-8')).status,'queued');
 });
+
+
+test('renews the task lease while a deliberately extended adapter run is active',async t=>{
+ const ledger=await makeLedger(t);
+ await ledger.create({id:'live-task-heartbeat',payload:{prompt:'run longer than one lease'}});
+ const worker=createOrchestratorTaskWorker({
+  ledger,workerId:'heartbeat-worker',leaseMs:1000,maxExecutionMs:1800,heartbeatIntervalMs:250,
+  adapter:{async run(){await new Promise(resolve=>setTimeout(resolve,1300));return {response:'heartbeat-kept-lease'}}}
+ });
+ const result=await worker.runOnce();
+ const saved=await ledger.get('live-task-heartbeat');
+ assert.equal(result.status,'succeeded');
+ assert.equal(saved.status,'succeeded');
+ assert.ok(saved.events.some(event=>event.type==='task.lease_renewed'));
+});
+
+test('requires lease renewal support before allowing execution beyond the lease window',()=>{
+ const ledger={claimNext:async()=>null,start:async()=>{},complete:async()=>{},fail:async()=>{},cancel:async()=>{},get:async()=>{}};
+ assert.throws(()=>createOrchestratorTaskWorker({
+  ledger,adapter:{async run(){return {}}},workerId:'worker',leaseMs:1000,maxExecutionMs:2000
+ }),/renewLease/);
+});

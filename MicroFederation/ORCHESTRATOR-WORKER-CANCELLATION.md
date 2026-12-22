@@ -16,9 +16,9 @@ Adapters that perform network, provider, model, or other asynchronous work must 
 
 ## Identity and trust limits
 
-The recorded `workerId` is an audit label, not authenticated human identity or approval evidence. A caller-provided AbortSignal is a cancellation request, not authorization to perform another action. This module does not grant capabilities, approve tasks, execute shell commands, or establish a remote worker connection.
+The recorded `workerId` is an audit label, not authenticated human identity or approval evidence. A caller-provided AbortSignal is a cancellation request, not authorization to perform another action. This module does not grant capabilities, approve tasks, execute shell commands, or establish a remote worker connection. For workloads that must run longer than one lease window, callers may set `maxExecutionMs` above `leaseMs`; the worker then requires `ledger.renewLease()` and renews the lease at a bounded heartbeat interval. Renewal failure aborts the adapter signal and returns `lease-lost` with `executionMayContinue: true`, rather than recording a retry that could duplicate an operation.
 
-The TaskLedger currently serializes mutations within one Node.js process. This change does not add multi-process or distributed locking, lease renewal, or proof of exactly-once side effects.
+The TaskLedger currently serializes mutations within one Node.js process. Lease renewal extends a worker's current ownership window but does not add multi-process or distributed locking, or prove exactly-once side effects.
 
 ## Verification
 
