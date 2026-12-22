@@ -1,0 +1,39 @@
+name: 963-369-729 pipeline verification
+
+on:
+  push:
+    branches:
+      - feat/963-369-729-pipeline-v0-1
+    paths:
+      - HFWBC1/729-field.cjs
+      - HFWBC1/963-369-729-pipeline.cjs
+      - HFWBC1/963-369-729-pipeline.test.cjs
+      - .github/workflows/963-369-729-pipeline.yml
+  pull_request:
+    paths:
+      - HFWBC1/729-field.cjs
+      - HFWBC1/963-369-729-pipeline.cjs
+      - HFWBC1/963-369-729-pipeline.test.cjs
+      - .github/workflows/963-369-729-pipeline.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "${{ matrix.node }}"
+      - name: Syntax check
+        run: node --check HFWBC1/963-369-729-pipeline.cjs
+      - name: Round-trip and integrity tests
+        run: node --test HFWBC1/729-field.test.cjs HFWBC1/963-369-729-pipeline.test.cjs
